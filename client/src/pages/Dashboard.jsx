@@ -29,7 +29,7 @@ export default function Dashboard({ user }) {
                 ? `${payload.notification.title}: ${text}`
                 : text,
             );
-            setTimeout(() => setToast(""), 7000);
+            setTimeout(() => setToast(""), 1000);
           });
       } catch (e) {
         console.warn("Foreground listener unavailable", e);

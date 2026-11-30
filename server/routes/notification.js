@@ -1,6 +1,207 @@
-const express=require('express');const router=express.Router();const admin=require('../config/firebaseAdmin');const verifyToken=require('../middleware/verifyToken');const fs=require('fs');const path=require('path');
-const dataDir=path.join(__dirname,'../data');const tokensFile=path.join(dataDir,'tokens.json');const historyFile=path.join(dataDir,'history.json');function read(file){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return []}}function write(file,data){fs.writeFileSync(file,JSON.stringify(data,null,2));}function removeInvalidToken(token){const tokens=read(tokensFile).filter(x=>x.token!==token);write(tokensFile,tokens);}
-router.post('/save-token',verifyToken,(req,res)=>{const token=req.body.token;if(typeof token!=='string'||!token.trim())return res.status(400).json({message:'A valid FCM token is required.'});const tokens=read(tokensFile);const record={uid:req.user.uid,email:req.user.email||'',token,updatedAt:new Date().toISOString()};const index=tokens.findIndex(x=>x.token===token);if(index>=0)tokens[index]=record;else tokens.push(record);write(tokensFile,tokens);res.json({message:'Token saved.',count:tokens.length});});
-router.post('/send-notification',verifyToken,async(req,res)=>{const {title,body,target='all'}=req.body;if(!title?.trim()||!body?.trim())return res.status(400).json({message:'Title and body are required.'});const admins=(process.env.ADMIN_UIDS||'').split(',').map(x=>x.trim()).filter(Boolean);if(!admins.includes(req.user.uid))return res.status(403).json({message:'Only configured admins can send notifications. Add your UID to ADMIN_UIDS.'});let saved=read(tokensFile);const recipients=target==='user'&&req.body.uid?saved.filter(x=>x.uid===req.body.uid):saved;if(!recipients.length)return res.json({successCount:0,failureCount:0,message:'No saved tokens for this target.'});let successCount=0,failureCount=0;const bad=[];for(const rec of recipients){try{await admin.messaging().send({token:rec.token,notification:{title,body},webpush:{notification:{title,body,icon:'/notification-icon.png'},fcmOptions:{link:'/dashboard'}}});successCount++;}catch(err){failureCount++;if(['messaging/invalid-registration-token','messaging/registration-token-not-registered'].includes(err.code))bad.push(rec.token);}}bad.forEach(removeInvalidToken);const history=read(historyFile);history.unshift({title,body,uid:req.user.uid,createdAt:new Date().toISOString(),successCount,failureCount});write(historyFile,history.slice(0,100));res.json({successCount,failureCount,removedInvalidTokens:bad.length});});
-router.get('/history',verifyToken,(req,res)=>res.json(read(historyFile).slice(0,50)));
-module.exports=router;
+
+const express = require("express");
+const router = express.Router();
+const admin = require("../config/firebaseAdmin");
+const verifyToken = require("../middleware/verifyToken");
+const User = require("../models/User");
+const Notification = require("../models/Notification");
+
+// Save or update a user's FCM token
+router.post("/save-token", verifyToken, async (req, res) => {
+  try {
+    const { token } = req.body;
+
+    if (typeof token !== "string" || !token.trim()) {
+      return res.status(400).json({
+        message: "A valid FCM token is required.",
+      });
+    }
+
+    const uid = req.user.uid;
+
+    let user = await User.findOne({ uid });
+
+    if (!user) {
+      user = new User({
+        uid,
+        email: req.user.email || "",
+        displayName: req.user.name || "",
+        photoURL: req.user.picture || "",
+        tokens: [],
+      });
+    }
+
+    user.email = req.user.email || user.email;
+    user.displayName = req.user.name || user.displayName;
+    user.photoURL = req.user.picture || user.photoURL;
+
+    const existing = user.tokens.find((x) => x.token === token);
+
+    if (existing) {
+      existing.updatedAt = new Date();
+    } else {
+      user.tokens.push({
+        token,
+        updatedAt: new Date(),
+      });
+    }
+
+    await user.save();
+
+    res.json({
+      message: "Token saved to MongoDB.",
+      tokenCount: user.tokens.length,
+    });
+  } catch (error) {
+    console.error("Save token error:", error);
+    res.status(500).json({ message: "Failed to save token." });
+  }
+});
+
+// Send notification to all or one user's devices
+router.post("/send-notification", verifyToken, async (req, res) => {
+  try {
+    const { title, body, target = "all", uid } = req.body;
+
+    if (
+      typeof title !== "string" ||
+      typeof body !== "string" ||
+      !title.trim() ||
+      !body.trim()
+    ) {
+      return res.status(400).json({
+        message: "Title and body are required.",
+      });
+    }
+
+    if (!["all", "user"].includes(target)) {
+      return res.status(400).json({
+        message: "Invalid notification target.",
+      });
+    }
+
+    if (target === "user" && !uid) {
+      return res.status(400).json({
+        message: "UID is required for individual targeting.",
+      });
+    }
+
+    const users =
+      target === "all"
+        ? await User.find({})
+        : await User.find({ uid });
+
+    const recipients = users.flatMap((user) =>
+      user.tokens.map((item) => ({
+        uid: user.uid,
+        token: item.token,
+      }))
+    );
+
+    if (!recipients.length) {
+      return res.json({
+        successCount: 0,
+        failureCount: 0,
+        message: "No saved tokens for this target.",
+      });
+    }
+
+    let successCount = 0;
+    let failureCount = 0;
+    const badTokens = [];
+
+    // Send to each device
+    for (const recipient of recipients) {
+      try {
+        await admin.messaging().send({
+          token: recipient.token,
+          notification: {
+            title: title.trim(),
+            body: body.trim(),
+          },
+          webpush: {
+            notification: {
+              title: title.trim(),
+              body: body.trim(),
+              icon: "/notification-icon.png",
+            },
+            fcmOptions: {
+              link: "/dashboard",
+            },
+          },
+        });
+
+        successCount++;
+      } catch (error) {
+        failureCount++;
+
+        if (
+          [
+            "messaging/invalid-registration-token",
+            "messaging/registration-token-not-registered",
+          ].includes(error.code)
+        ) {
+          badTokens.push(recipient.token);
+        }
+
+        console.error("Notification send error:", error.code || error.message);
+      }
+    }
+
+    // Remove invalid tokens from MongoDB
+    if (badTokens.length) {
+      await User.updateMany(
+        {},
+        { $pull: { tokens: { token: { $in: badTokens } } } }
+      );
+    }
+
+    const recipientUids = [...new Set(recipients.map((x) => x.uid))];
+
+    // Save notification history to MongoDB
+    const savedNotification = await Notification.create({
+      senderUid: req.user.uid,
+      title: title.trim(),
+      body: body.trim(),
+      target,
+      targetUid: target === "user" ? uid : null,
+      recipientUids,
+      successCount,
+      failureCount,
+      removedInvalidTokens: badTokens.length,
+    });
+
+    console.log("Notification saved to MongoDB:", savedNotification._id);
+
+    res.json({
+      message: "Notification sent and saved",
+      successCount,
+      failureCount,
+      removedInvalidTokens: badTokens.length,
+      notification: savedNotification,
+    });
+  } catch (error) {
+    console.error("Send notification error:", error);
+    res.status(500).json({
+      message: "Failed to send notification.",
+    });
+  }
+});
+
+// Retrieve notification history from MongoDB
+router.get("/history", verifyToken, async (req, res) => {
+  try {
+    const history = await Notification.find({})
+      .sort({ createdAt: -1 })
+      .limit(50);
+
+    res.json(history);
+  } catch (error) {
+    console.error("History error:", error);
+    res.status(500).json({
+      message: "Failed to fetch notification history.",
+    });
+  }
+});
+
+module.exports = router;

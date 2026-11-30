@@ -1,39 +1,48 @@
-node_modules/
-.env
-.env.*
-!.env.example
-service-account*.json
-firebase-admin*.json
-.DS_Store
-client/dist/
-serviceAccountKey.json
-
 
 # Dependencies
 node_modules/
+client/node_modules/
+server/node_modules/
 
-# Environment files
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
-# Firebase service account / private keys
+client/.env
+client/.env.*
+!client/.env.example
+
+server/.env
+server/.env.*
+!server/.env.example
+
+# Firebase secrets
 serviceAccountKey.json
-service-account*.json
-*firebase-adminsdk*.json
-*.pem
-*.key
+firebase-admin-key.json
+*-service-account.json
 
 # Logs
+logs/
+*.log
 npm-debug.log*
 yarn-debug.log*
-*.log
+pnpm-debug.log*
 
-# Build
+# Runtime data / old JSON storage
+server/data/
+data/
+
+# Build outputs
 dist/
 build/
+client/dist/
 
-# Editor / OS
+# IDE and editor
 .vscode/
+.idea/
+
+# OS files
 .DS_Store
 Thumbs.db
+desktop.ini

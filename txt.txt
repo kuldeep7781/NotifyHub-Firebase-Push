@@ -1,0 +1,36 @@
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyBZU109vhOSkjH3iHk-Gk-_aYGv7AAkJIY",
+  authDomain: "pushnotificationapp-fb1cc.firebaseapp.com",
+  projectId: "pushnotificationapp-fb1cc",
+  storageBucket: "pushnotificationapp-fb1cc.firebasestorage.app",
+  messagingSenderId: "881986995198",
+  appId: "1:881986995198:web:078801a72bf11c389af6af",
+  measurementId: "G-YV0DWXD873"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+
+
+
+
+
+vapid id = BO1iW_G6aoKU9xRU2GI7It44Zb6hLbO9X_tC2orW0i68sCb1Ria_8kyaU_7_MZ3vUfkZq-iSqUyDAXWTYhsZf7U
+
+firebase admin sdk = 
+var admin = require("firebase-admin");
+
+var serviceAccount = require("path/to/serviceAccountKey.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount)
+});
